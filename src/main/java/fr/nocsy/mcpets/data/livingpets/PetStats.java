@@ -210,7 +210,6 @@ public class PetStats {
      * Set the pet as dead
      */
     public void setDead() {
-        setHealth(0);
         currentHealth = 0;
     }
 
