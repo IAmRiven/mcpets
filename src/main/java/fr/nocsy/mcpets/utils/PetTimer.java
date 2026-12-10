@@ -33,6 +33,12 @@ public class PetTimer {
     }
 
     public void launch(Runnable runnable) {
+        // Bukkit rejects new tasks once the plugin has started shutting down.
+        // Timers can be created while player data is being lazily loaded during
+        // the final save, so silently leave them stopped in that case.
+        if (!MCPets.getInstance().isEnabled())
+            return;
+
         // If it's running then cancel the current scheduler
         if (isRunning())
             stop(null);

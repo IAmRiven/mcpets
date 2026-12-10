@@ -203,38 +203,44 @@ public class MCPets extends JavaPlugin {
             modeler.unregisterListeners();
         }
 
-        // Run all DB saves on a separate thread to avoid freezing the main thread
-        final CompletableFuture<Void> saveFuture = CompletableFuture.runAsync(() -> {
-            PetStats.saveAll();
+        // YAML configuration is not thread-safe and must be saved on the main
+        // thread. SQL saves can run asynchronously to avoid freezing the server.
+        final CompletableFuture<Void> saveFuture;
+        if (GlobalConfig.getInstance().isDatabaseSupport()) {
+            saveFuture = CompletableFuture.runAsync(() -> {
+                PetStats.saveAll();
 
-            // Save all active pets to DB before clearing them so that a server restart
-            // does not wipe the mcpets_active_pet records — players rejoin with their pet intact.
-            if (GlobalConfig.getInstance().isVelocityEnabled()
-                    && GlobalConfig.getInstance().isDatabaseSupport()) {
-                for (Map.Entry<UUID, List<Pet>> entry : Pet.getActivePets().entrySet()) {
-                    List<Pet> activePets = entry.getValue();
-                    if (activePets == null || activePets.isEmpty()) {
-                        continue;
-                    }
-
-                    List<String> ids = new ArrayList<>();
-                    Map<String, String> skinIds = new HashMap<>();
-                    for (Pet pet : activePets) {
-                        if (pet == null) continue;
-
-                        ids.add(pet.getId());
-                        final PetSkin skin = pet.getActiveSkin();
-                        if (skin != null) {
-                            skinIds.put(pet.getId(), skin.getPathId());
+                // Save all active pets to DB before clearing them so that a server restart
+                // does not wipe the mcpets_active_pet records — players rejoin with their pet intact.
+                if (GlobalConfig.getInstance().isVelocityEnabled()) {
+                    for (Map.Entry<UUID, List<Pet>> entry : Pet.getActivePets().entrySet()) {
+                        List<Pet> activePets = entry.getValue();
+                        if (activePets == null || activePets.isEmpty()) {
+                            continue;
                         }
+
+                        List<String> ids = new ArrayList<>();
+                        Map<String, String> skinIds = new HashMap<>();
+                        for (Pet pet : activePets) {
+                            if (pet == null) continue;
+
+                            ids.add(pet.getId());
+                            final PetSkin skin = pet.getActiveSkin();
+                            if (skin != null) {
+                                skinIds.put(pet.getId(), skin.getPathId());
+                            }
+                        }
+
+                        if (ids.isEmpty()) continue;
+
+                        Databases.saveActivePet(entry.getKey(), ids, skinIds);
                     }
-
-                    if (ids.isEmpty()) continue;
-
-                    Databases.saveActivePet(entry.getKey(), ids, skinIds);
                 }
-            }
-        });
+            });
+        } else {
+            PetStats.saveAll();
+            saveFuture = CompletableFuture.completedFuture(null);
+        }
 
         FlagsManager.stopFlags();
         VelocitySyncManager.shutdown();
